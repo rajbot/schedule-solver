@@ -1,5 +1,6 @@
 import './styles.css';
 import { sampleProblem } from './model/sampleData';
+import { GRADES, GRADE_BLOCKS, gradeLabel, type BlockCol } from './model/grades';
 import {
   parsePreferencesCsv,
   preferencesTemplate,
@@ -10,10 +11,11 @@ import type { ProblemInput, SolveResult, Semester } from './model/types';
 import { SEMESTERS } from './model/types';
 import type { SolveOptions } from './model/solver';
 
-// The catalog (courses, periods, capacities) is fixed sample data for now;
-// preferences are uploaded by the admin. A future version can also upload the
-// catalog. Students default to the sample set until a CSV is loaded.
-let problem: ProblemInput = sampleProblem(60);
+// The admin first picks a grade (which sets the block layout + catalog), then
+// uploads a preferences CSV. Students default to the sample set until a CSV is
+// loaded. Switching grades rebuilds the catalog and resets to sample data.
+let grade = 10;
+let problem: ProblemInput = sampleProblem(undefined, grade);
 let lastResult: SolveResult | null = null;
 let worker: Worker | null = null;
 
@@ -29,7 +31,16 @@ function render() {
     </header>
 
     <section class="panel">
-      <h2><span class="step-num">1</span> Student preferences</h2>
+      <h2><span class="step-num">1</span> Grade</h2>
+      <p class="muted">Choose the grade to schedule. This sets the daily blocks and course catalog for that grade.</p>
+      <div class="tabs" id="gradeTabs">
+        ${GRADES.map((g) => `<button data-grade="${g}" class="${g === grade ? 'active' : ''}">${gradeLabel(g)}</button>`).join('')}
+      </div>
+      <div id="blockGrid">${blockGridHtml(grade)}</div>
+    </section>
+
+    <section class="panel">
+      <h2><span class="step-num">2</span> Student preferences</h2>
       <p class="muted">Upload a preferences CSV, or use the built-in sample of ${problem.students.length} students to try it out.</p>
       <div class="row">
         <div id="drop" class="file-drop" style="flex:1; min-width:280px;">
@@ -48,7 +59,7 @@ function render() {
     </section>
 
     <section class="panel">
-      <h2><span class="step-num">2</span> Solve</h2>
+      <h2><span class="step-num">3</span> Solve</h2>
       <div class="row">
         <label>Time limit (s) <input id="timeLimit" type="number" min="5" max="300" value="30" style="width:70px;" /></label>
         <label>Workers <input id="workers" type="number" min="1" max="16" value="4" style="width:60px;" /></label>
@@ -61,14 +72,82 @@ function render() {
     </section>
 
     <section id="results" class="panel hidden">
-      <h2><span class="step-num">3</span> Results</h2>
+      <h2><span class="step-num">4</span> Results</h2>
       <div id="resultBody"></div>
     </section>
   `;
 
+  wireGradeTabs();
   wireStep1();
   wireStep2();
   updateCatalogSummary();
+}
+
+// Renders the grade's daily block layout as a grid (Fall row / Spring row),
+// mirroring the school's "blocks by grade" chart. Fixed courses span both
+// semesters; elective slots show their per-semester elective labels.
+function blockGridHtml(g: number): string {
+  const blocks = GRADE_BLOCKS[g] ?? [];
+  const cell = (b: BlockCol, sem: Semester): string => {
+    if (b.kind === 'fixed') {
+      const title = sem === 'SPRING' && b.springTitle ? b.springTitle : b.title;
+      const sub = b.subtitle ? `<div class="block-sub">${escapeHtml(b.subtitle)}</div>` : '';
+      return `<div class="block-cell fixed">${escapeHtml(title)}${sub}</div>`;
+    }
+    if (b.kind === 'leveled') {
+      const sub = b.subtitle ? `<div class="block-sub">${escapeHtml(b.subtitle)}</div>` : '';
+      return `<div class="block-cell fixed">${escapeHtml(b.title)}${sub}</div>`;
+    }
+    const label = sem === 'FALL' ? b.fallLabel : b.springLabel;
+    return `<div class="block-cell elective">${escapeHtml(label)}</div>`;
+  };
+
+  // Fixed/leveled cells span both semester rows; electives differ per row.
+  const cols = blocks
+    .map((b) => {
+      if (b.kind === 'elective') {
+        return `<div class="block-col">
+          <div class="block-period">${b.period}</div>
+          ${cell(b, 'FALL')}${cell(b, 'SPRING')}
+        </div>`;
+      }
+      return `<div class="block-col">
+        <div class="block-period">${b.period}</div>
+        <div class="block-span">${cell(b, 'FALL')}</div>
+      </div>`;
+    })
+    .join('');
+
+  return `
+    <div class="block-grid">
+      <div class="block-col label-col">
+        <div class="block-period">&nbsp;</div>
+        <div class="block-grade">${gradeLabel(g)}</div>
+      </div>
+      <div class="block-col sem-col">
+        <div class="block-period">&nbsp;</div>
+        <div class="block-cell sem">Fall</div>
+        <div class="block-cell sem">Spring</div>
+      </div>
+      ${cols}
+    </div>
+    <p class="muted" style="margin-top:10px; font-size:0.82rem;">Grey blocks are fixed full-year courses; green blocks are elective slots the solver fills. “Stage not Age” courses are leveled — students are pre-placed.</p>
+  `;
+}
+
+function wireGradeTabs() {
+  const tabs = document.getElementById('gradeTabs');
+  if (!tabs) return;
+  tabs.querySelectorAll('button').forEach((b) =>
+    b.addEventListener('click', () => {
+      const g = Number((b as HTMLElement).dataset.grade);
+      if (g === grade) return;
+      grade = g;
+      problem = sampleProblem(undefined, grade);
+      lastResult = null;
+      render();
+    }),
+  );
 }
 
 function updateCatalogSummary() {
@@ -103,8 +182,8 @@ function wireStep1() {
     download('preferences_template.csv', preferencesTemplate(problem));
   });
   document.getElementById('useSample')!.addEventListener('click', () => {
-    problem = sampleProblem(60);
-    status.textContent = 'Using sample data (60 students).';
+    problem = sampleProblem(undefined, grade);
+    status.textContent = `Using sample data (${problem.students.length} students, ${gradeLabel(grade)}).`;
     document.getElementById('warnings')!.innerHTML = '';
     updateCatalogSummary();
   });

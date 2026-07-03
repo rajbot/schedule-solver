@@ -116,6 +116,27 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .pill.ok { background: rgba(58, 210, 159, 0.15); color: var(--accent-2); }
 .pill.bad { background: rgba(255, 107, 107, 0.15); color: var(--danger); }
 
+/* Grade block layout grid (mirrors the school's blocks-by-grade chart) */
+.block-grid { display: flex; gap: 3px; overflow-x: auto; padding-bottom: 4px; }
+.block-col { display: flex; flex-direction: column; gap: 3px; min-width: 96px; flex: 1; }
+.block-col.label-col, .block-col.sem-col { min-width: 56px; flex: 0 0 auto; }
+.block-period { font-size: 0.72rem; color: var(--muted); text-align: center; height: 16px; }
+.block-grade {
+  flex: 1; display: flex; align-items: center; justify-content: center;
+  background: rgba(58, 210, 159, 0.18); border-radius: 6px; font-weight: 700; font-size: 1.1rem;
+}
+.block-cell {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+  padding: 10px 6px; border-radius: 6px; font-size: 0.82rem; font-weight: 600; line-height: 1.25; flex: 1;
+}
+.block-cell.fixed { background: var(--panel-2); border: 1px solid var(--border); }
+.block-cell.elective { background: rgba(58, 210, 159, 0.16); border: 1px solid rgba(58, 210, 159, 0.35); }
+.block-cell.sem { background: #3a3f4b; color: #fff; font-size: 0.78rem; }
+.block-span { flex: 1; display: flex; } /* fixed course spans both semester rows */
+.block-span .block-cell { flex: 1; }
+.block-sub { font-weight: 400; font-style: italic; color: var(--muted); font-size: 0.72rem; margin-top: 2px; }
+@media (prefers-color-scheme: light) { .block-cell.sem { background: #4b5563; } }
+
 .hidden { display: none; }
 .tabs { display: flex; gap: 4px; margin-bottom: 12px; }
 .tabs button { background: var(--panel-2); color: var(--muted); }

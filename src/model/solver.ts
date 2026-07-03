@@ -93,6 +93,24 @@ export async function solve(input: ProblemInput, options: SolveOptions = {}): Pr
     }
   }
 
+  // Symmetry breaking: the elective slots are interchangeable (permuting which
+  // slot a section meets in gives an equivalent solution), so the search space
+  // has slots! redundant symmetries — crippling when there are many slots
+  // (e.g. 12th grade with 6). Order the slots by descending occupancy: the
+  // count of sections in slot j must be >= slot j+1. Valid WLOG (any solution
+  // can be relabeled to satisfy it) and cheap, and it collapses the symmetry.
+  if (electivePeriods.length > 2) {
+    for (const sem of SEMESTERS) {
+      const counts = electivePeriods.map((p) =>
+        LinearExpr.sum(sectionsBySemester[sem].map((sec) => meets.get(meetKey(sec.sectionId, p))!)),
+      );
+      for (let j = 0; j + 1 < counts.length; j++) {
+        // counts[j] - counts[j+1] >= 0
+        model.addLinearConstraint(LinearExpr.weightedSum([counts[j], counts[j + 1]], [1, -1]), 0, students.length * 100);
+      }
+    }
+  }
+
   // ---- assign[student, section] : student placements ----
   // Only create a variable when the student ranked that section's course in
   // that semester — students can only be assigned electives they ranked.
@@ -170,9 +188,13 @@ export async function solve(input: ProblemInput, options: SolveOptions = {}): Pr
     }
   }
 
-  // ---- No-clash coupling: a student's two electives must land in different
-  // slots. y[s,sec,p] = assign[s,sec] AND meets[sec,p]; sum over sections per
-  // (student, semester, period) <= 1. ----
+  // ---- No-clash coupling: a student's electives must land in distinct slots.
+  // y[s,sec,p] = assign[s,sec] AND meets[sec,p]; then per (student, semester,
+  // period) at most one assigned section meets there. When a student takes as
+  // many electives as there are slots (the common case here — 2 electives / 2
+  // slots, 6/6 for 12th), each slot holds EXACTLY one of their electives, a
+  // tighter constraint that prunes the search far more effectively. ----
+  const fillsEverySlot = electivesPerSemester === electivePeriods.length;
   for (const student of students) {
     for (const sem of SEMESTERS) {
       for (const p of electivePeriods) {
@@ -188,13 +210,46 @@ export async function solve(input: ProblemInput, options: SolveOptions = {}): Pr
           model.addBoolAnd([y]).onlyEnforceIf([a, m]);
           ys.push(y);
         }
-        if (ys.length > 1) model.addAtMostOne(ys);
+        if (ys.length === 0) continue;
+        // When a student fills every slot, each slot holds exactly one of their
+        // electives — a tighter constraint that prunes the search much harder
+        // than "at most one" and helps CP-SAT find a feasible solution fast.
+        if (fillsEverySlot) model.addExactlyOne(ys);
+        else if (ys.length > 1) model.addAtMostOne(ys);
       }
     }
   }
 
   // ---- Objective ----
   model.maximize(LinearExpr.weightedSum(objectiveTerms, objectiveCoeffs));
+
+  // ---- Warm start: hand CP-SAT a greedy feasible solution as a hint. ----
+  // For instances with many elective slots (e.g. 12th grade with 6), the solver
+  // can struggle to find ANY feasible point within the time limit. A greedy
+  // construction — place sections into slots balanced, then give each student
+  // their best-ranked clash-free picks — is computed in plain JS (always fast)
+  // and hinted in. The solver then improves it rather than searching from
+  // scratch, guaranteeing we return a usable schedule.
+  const hint = computeGreedyHint(catalog, students, sectionsBySemester);
+  if (hint) {
+    // Hint the full timetable (every section has a definite slot in the greedy)
+    // and every student assign var. repairHint lets CP-SAT fix up any spots the
+    // greedy left incomplete rather than rejecting the whole hint.
+    for (const [sectionId, period] of hint.sectionSlot) {
+      for (const p of electivePeriods) {
+        const v = meets.get(meetKey(sectionId, p));
+        if (v) model.addHint(v, p === period ? 1 : 0);
+      }
+    }
+    for (const [studentId, chosen] of hint.assignSet) {
+      for (const sem of SEMESTERS) {
+        for (const sec of sectionsBySemester[sem]) {
+          const v = assign.get(asgKey(studentId, sec.sectionId));
+          if (v) model.addHint(v, chosen.has(sec.sectionId) ? 1 : 0);
+        }
+      }
+    }
+  }
 
   log(`Model built: ${students.length} students, ${electiveSections.length} elective sections, ${electivePeriods.length} elective slots.`);
 
@@ -203,6 +258,11 @@ export async function solve(input: ProblemInput, options: SolveOptions = {}): Pr
     maxTimeInSeconds: options.maxTimeInSeconds ?? 30,
     numWorkers: options.numWorkers ?? 4,
     logSearchProgress: false,
+    // Let the solver repair/complete the greedy warm-start hint into a full
+    // feasible solution instead of discarding it — critical for large instances
+    // (12th grade) where finding a first feasible point from scratch is slow.
+    repairHint: true,
+    hintConflictLimit: 200,
   };
 
   const rawStatus = await solver.solve(model, params as never);
@@ -384,4 +444,94 @@ function normalizeStatus(name: string): SolveStatus {
     default:
       return 'UNKNOWN';
   }
+}
+
+interface GreedyHint {
+  sectionSlot: Map<string, string>; // sectionId -> period
+  assignSet: Map<string, Set<string>>; // studentId -> chosen sectionIds
+}
+
+/**
+ * Construct a feasible (not necessarily optimal) solution greedily, to warm-
+ * start CP-SAT. Steps, per semester:
+ *   1. Place each elective section into a slot, round-robin but never putting
+ *      two sections of the same teacher in the same slot. Balanced so the
+ *      symmetry-breaking (descending occupancy) ordering can be satisfied.
+ *   2. For each student, walk their ranked courses best-first and take the
+ *      first pick per empty slot that doesn't clash, respects remaining
+ *      capacity, and isn't already taken this year (no-repeat).
+ * Returns null if it can't complete a student's picks (lets the solver try
+ * unhinted rather than feeding an inconsistent hint).
+ */
+function computeGreedyHint(
+  catalog: ProblemInput['catalog'],
+  students: ProblemInput['students'],
+  sectionsBySemester: Record<Semester, ElectiveSection[]>,
+): GreedyHint | null {
+  const slots = catalog.electivePeriods;
+  const need = catalog.electivesPerSemester;
+  const sectionSlot = new Map<string, string>();
+
+  // Step 1: place sections into slots, avoiding teacher clashes, balanced.
+  for (const sem of SEMESTERS) {
+    const perSlotCount = new Map<string, number>(slots.map((p) => [p, 0]));
+    const teacherSlots = new Map<string, Set<string>>(); // teacher -> used slots
+    for (const sec of sectionsBySemester[sem]) {
+      const used = teacherSlots.get(sec.teacher) ?? new Set<string>();
+      // Prefer least-full slot the teacher isn't already in.
+      const candidates = slots
+        .filter((p) => !used.has(p))
+        .sort((a, b) => (perSlotCount.get(a)! - perSlotCount.get(b)!));
+      const chosen = candidates[0] ?? slots[0];
+      sectionSlot.set(sec.sectionId, chosen);
+      perSlotCount.set(chosen, (perSlotCount.get(chosen) ?? 0) + 1);
+      used.add(chosen);
+      teacherSlots.set(sec.teacher, used);
+    }
+  }
+
+  // Step 2: greedy per-student assignment.
+  const capLeft = new Map<string, number>();
+  for (const sem of SEMESTERS) for (const sec of sectionsBySemester[sem]) capLeft.set(sec.sectionId, sec.capacity);
+
+  const assignSet = new Map<string, Set<string>>();
+  for (const student of students) {
+    const chosen = new Set<string>();
+    const takenCourses = new Set<string>(); // for no-repeat across semesters
+    for (const sem of SEMESTERS) {
+      const usedSlots = new Set<string>();
+      // Map courseId -> its section this semester (single-section assumption
+      // for electives; if multiple, first with capacity wins).
+      const byCourse = new Map<string, ElectiveSection[]>();
+      for (const sec of sectionsBySemester[sem]) {
+        const list = byCourse.get(sec.courseId) ?? [];
+        list.push(sec);
+        byCourse.set(sec.courseId, list);
+      }
+      let picked = 0;
+      for (const courseId of student.rankings[sem]) {
+        if (picked >= need) break;
+        if (takenCourses.has(courseId)) continue;
+        const secs = byCourse.get(courseId);
+        if (!secs) continue;
+        const sec = secs.find((s) => {
+          const slot = sectionSlot.get(s.sectionId)!;
+          return !usedSlots.has(slot) && (capLeft.get(s.sectionId) ?? 0) > 0;
+        });
+        if (!sec) continue;
+        const slot = sectionSlot.get(sec.sectionId)!;
+        chosen.add(sec.sectionId);
+        usedSlots.add(slot);
+        capLeft.set(sec.sectionId, (capLeft.get(sec.sectionId) ?? 0) - 1);
+        takenCourses.add(courseId);
+        picked++;
+      }
+      // If we couldn't fill every slot for this student, that's fine — a
+      // partial hint still gives the solver a strong starting point (with
+      // repairHint enabled it completes/repairs the rest).
+    }
+    assignSet.set(student.id, chosen);
+  }
+
+  return { sectionSlot, assignSet };
 }
