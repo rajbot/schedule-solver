@@ -23,7 +23,9 @@ function render() {
   app.innerHTML = `
     <header>
       <h1>Schedule Solver</h1>
-      <p>Assign 10th-grade students to electives and lay out the elective timetable — maximizing ranked preferences, respecting capacities, schedule clashes, and the no-repeat rule.</p>
+      <p>An in-browser tool that assigns students to electives and lays out the elective timetable, maximizing how well students' ranked preferences are met while respecting section capacities, schedule clashes, and a no-repeat rule.</p>
+      <p>Everything runs client-side in the browser — the constraint solver (Google OR-Tools CP-SAT) is compiled to WebAssembly, so there's no backend to host. School administrators open the page, upload a preferences CSV, and download the resulting timetable and per-student assignments. It's designed to be run once a year.</p>
+      <p><a href="https://github.com/rajbot/schedule-solver" target="_blank" rel="noopener">View the open-source repository on GitHub →</a></p>
     </header>
 
     <section class="panel">
