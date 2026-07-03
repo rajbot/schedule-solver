@@ -120,7 +120,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .block-grid { display: flex; gap: 3px; overflow-x: auto; padding-bottom: 4px; }
 .block-col { display: flex; flex-direction: column; gap: 3px; min-width: 96px; flex: 1; }
 .block-col.label-col, .block-col.sem-col { min-width: 56px; flex: 0 0 auto; }
-.block-period { font-size: 0.72rem; color: var(--muted); text-align: center; height: 16px; }
+.block-period { font-size: 0.72rem; color: var(--muted); text-align: center; height: 16px; white-space: nowrap; }
 .block-grade {
   flex: 1; display: flex; align-items: center; justify-content: center;
   background: rgba(58, 210, 159, 0.18); border-radius: 6px; font-weight: 700; font-size: 1.1rem;

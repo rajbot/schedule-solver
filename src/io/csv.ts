@@ -163,21 +163,27 @@ export function preferencesTemplate(input: ProblemInput): string {
 
 // ---- Result export ----
 
+// Internal period keys are "P1".."P8"; export them as human-facing "BLOCK n".
+function blockLabel(period: string): string {
+  const m = /^P(\d+)$/.exec(period);
+  return m ? `BLOCK ${m[1]}` : period;
+}
+
 /** Elective timetable as CSV: which slot each elective section meets in. */
 export function timetableCsv(result: SolveResult): string {
-  const rows: (string | number)[][] = [['semester', 'period', 'course_id', 'title', 'teacher', 'section_id']];
+  const rows: (string | number)[][] = [['semester', 'block', 'course_id', 'title', 'teacher', 'section_id']];
   const sorted = [...result.electiveTimetable].sort(
     (a, b) => a.semester.localeCompare(b.semester) || a.period.localeCompare(b.period) || a.title.localeCompare(b.title),
   );
-  for (const e of sorted) rows.push([e.semester, e.period, e.courseId, e.title, e.teacher, e.sectionId]);
+  for (const e of sorted) rows.push([e.semester, blockLabel(e.period), e.courseId, e.title, e.teacher, e.sectionId]);
   return toCsv(rows);
 }
 
-/** Per-student assignments as CSV: one row per student, columns per period + semester. */
+/** Per-student assignments as CSV: one row per student, columns per block + semester. */
 export function assignmentsCsv(result: SolveResult, input: ProblemInput): string {
   const periods = input.catalog.periods;
   const header: string[] = ['student_id', 'name'];
-  for (const sem of SEMESTERS) for (const p of periods) header.push(`${sem.toLowerCase()}_${p}`);
+  for (const sem of SEMESTERS) for (const p of periods) header.push(`${sem.toLowerCase()}_block${p.replace(/^P/, '')}`);
   const rows: (string | number)[][] = [header];
   for (const a of result.assignments) {
     const row: (string | number)[] = [a.studentId, a.name ?? ''];

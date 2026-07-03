@@ -107,12 +107,12 @@ function blockGridHtml(g: number): string {
     .map((b) => {
       if (b.kind === 'elective') {
         return `<div class="block-col">
-          <div class="block-period">${b.period}</div>
+          <div class="block-period">${blockLabel(b.period)}</div>
           ${cell(b, 'FALL')}${cell(b, 'SPRING')}
         </div>`;
       }
       return `<div class="block-col">
-        <div class="block-period">${b.period}</div>
+        <div class="block-period">${blockLabel(b.period)}</div>
         <div class="block-span">${cell(b, 'FALL')}</div>
       </div>`;
     })
@@ -355,7 +355,7 @@ function timetableHtml(result: SolveResult): string {
       .map((p) => {
         const items = (bySemPeriod.get(`${sem}|${p}`) ?? []).sort((a, b) => a.title.localeCompare(b.title));
         const lis = items.map((e) => `<tr><td>${escapeHtml(e.title)}</td><td class="muted">${escapeHtml(e.teacher)}</td></tr>`).join('');
-        return `<div style="margin-bottom:14px;"><strong>${p}</strong> <span class="muted">(${items.length} sections)</span><table>${lis}</table></div>`;
+        return `<div style="margin-bottom:14px;"><strong>${blockLabel(p)}</strong> <span class="muted">(${items.length} sections)</span><table>${lis}</table></div>`;
       })
       .join('');
     return `<div style="flex:1; min-width:280px;"><h3 style="margin:0 0 8px;">${sem}</h3>${blocks}</div>`;
@@ -388,6 +388,12 @@ function studentsHtml(result: SolveResult): string {
 }
 
 // ---- helpers ----
+
+// Internal period keys are "P1".."P8"; display them as "BLOCK 1".."BLOCK 8".
+function blockLabel(period: string): string {
+  const m = /^P(\d+)$/.exec(period);
+  return m ? `BLOCK ${m[1]}` : period;
+}
 
 function pct(num: number, den: number): string {
   if (den === 0) return '—';
