@@ -1,0 +1,21 @@
+{
+  "name": "schedule-solver",
+  "version": "0.1.0",
+  "description": "In-browser elective scheduler and student assignment solver (CP-SAT via or-tools-wasm)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node scripts/prune-dist.mjs",
+    "preview": "vite preview"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "AGPL-3.0",
+  "devDependencies": {
+    "typescript": "^6.0.3",
+    "vite": "^6.4.3"
+  },
+  "dependencies": {
+    "or-tools-wasm": "^0.9.1"
+  }
+}

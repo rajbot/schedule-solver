@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Schedule Solver</title>
+    <!--
+      or-tools-wasm needs cross-origin isolation (COOP/COEP) for WASM threads.
+      GitHub Pages can't set those headers, so this shim installs a service
+      worker that adds them to every response. Must load before the app.
+    -->
+    <script src="coi-serviceworker.js"></script>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
